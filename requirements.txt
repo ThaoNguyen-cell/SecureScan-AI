@@ -1,0 +1,17 @@
+# SecureScan AI - Airport Security X-ray Detection System
+# Python Dependencies
+
+# Core UI Framework
+PyQt5>=5.15.0
+
+# Computer Vision & AI
+ultralytics>=8.0.0       # YOLOv8/YOLOv11 (install separately when model ready)
+opencv-python>=4.8.0     # Image processing
+numpy>=1.24.0
+
+# Optional: GPU acceleration
+# torch>=2.0.0
+# torchvision>=0.15.0
+
+# Data processing
+Pillow>=10.0.0           # Additional image format support
