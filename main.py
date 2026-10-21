@@ -7,6 +7,7 @@ Su dung hoc sau (YOLOv8/YOLOv11) de phan tich va canh bao theo thoi gian thuc
 
 import sys
 import os
+import torch  
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtWidgets import QApplication

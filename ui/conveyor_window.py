@@ -32,7 +32,16 @@ from ui.detection_engine import (
 # Constants
 # ─────────────────────────────────────────────────────────────
 SUPPORTED_EXTS  = {'.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp'}
-DEFAULT_SCAN_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'assets', 'images')
+_internal_test_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'sixray_test', 'test', 'images')
+_parent_test_dir   = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'sixray_test', 'test', 'images')
+_fallback_dir      = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'assets', 'images')
+
+if os.path.isdir(_internal_test_dir):
+    DEFAULT_SCAN_DIR = _internal_test_dir
+elif os.path.isdir(_parent_test_dir):
+    DEFAULT_SCAN_DIR = _parent_test_dir
+else:
+    DEFAULT_SCAN_DIR = _fallback_dir
 BELT_TICK_MS    = 30      # Belt animation interval (ms)
 SCAN_SPEED      = 8       # Pixels per tick for scan reveal
 ITEM_HOLD_MS    = 3200    # How long to show result before advancing
@@ -87,6 +96,9 @@ class XRayCanvas(QWidget):
         self._pix: Optional[QPixmap]  = None    # scaled tinted pixmap
         self._scan_x: int             = 0       # scan reveal position
         self._detections: List[Detection] = []
+        self._gt_boxes: List[dict]    = []      # Danh sách nhãn Ground Truth
+        self._orig_w: int             = 640     # Chiều rộng ảnh gốc
+        self._orig_h: int             = 480     # Chiều cao ảnh gốc
         self._level: AlertLevel       = AlertLevel.GREEN
         self._scanning: bool          = False
         self._scan_done: bool         = False
@@ -105,6 +117,9 @@ class XRayCanvas(QWidget):
         raw = QPixmap(path)
         if raw.isNull():
             return
+        self._orig_w = max(raw.width(), 1)
+        self._orig_h = max(raw.height(), 1)
+        self._gt_boxes = self._load_ground_truth(path)
         cw = max(self.width() - 10, 700)
         ch = max(self.height() - 70, 380)
         scaled = raw.scaled(cw, ch, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -117,6 +132,53 @@ class XRayCanvas(QWidget):
         self._scan_timer.start(BELT_TICK_MS)
         self.update()
 
+        
+    def _load_ground_truth(self, image_path: str) -> List[dict]:
+        """Tự động tìm và giải mã tọa độ file nhãn .txt chuẩn (Ground Truth)."""
+        gt_list = []
+        # Tìm trong thư mục labels/ ngang cấp với images/
+        label_path = image_path.replace('/images/', '/labels/').replace('\\images\\', '\\labels\\')
+        label_path = os.path.splitext(label_path)[0] + '.txt'
+        if not os.path.exists(label_path):
+            label_path = os.path.splitext(image_path)[0] + '.txt'
+        
+        if not os.path.exists(label_path):
+            return gt_list
+
+        class_names = {0: 'Gun', 1: 'Knife', 2: 'Pliers', 3: 'Scissors', 4: 'Wrench'}
+        try:
+            with open(label_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    parts = line.strip().split()
+                    if len(parts) >= 5:
+                        cls_id = int(parts[0])
+                        xc, yc, w, h = map(float, parts[1:5])
+                        # Chuyển đổi tọa độ chuẩn hóa YOLO (0..1) sang pixel ảnh gốc
+                        x1 = int((xc - w / 2.0) * self._orig_w)
+                        y1 = int((yc - h / 2.0) * self._orig_h)
+                        x2 = int((xc + w / 2.0) * self._orig_w)
+                        y2 = int((yc + h / 2.0) * self._orig_h)
+                        gt_list.append({
+                            'cls_id': cls_id,
+                            'label': class_names.get(cls_id, f'Class {cls_id}'),
+                            'bbox': (x1, y1, x2, y2)
+                        })
+        except Exception:
+            pass
+        return gt_list
+
+    def _compute_iou(self, bA, bB) -> float:
+        """Tính chỉ số IoU giữa 2 bounding box (x1, y1, x2, y2)."""
+        xA, yA = max(bA[0], bB[0]), max(bA[1], bB[1])
+        xB, yB = min(bA[2], bB[2]), min(bA[3], bB[3])
+        inter = max(0, xB - xA) * max(0, yB - yA)
+        if inter == 0:
+            return 0.0
+        areaA = max(0, bA[2] - bA[0]) * max(0, bA[3] - bA[1])
+        areaB = max(0, bB[2] - bB[0]) * max(0, bB[3] - bB[1])
+        union = areaA + areaB - inter
+        return inter / float(union) if union > 0 else 0.0
+
     def show_result(self, result: ScanResult):
         self._detections = result.detections
         self._level      = result.overall_level
@@ -126,6 +188,7 @@ class XRayCanvas(QWidget):
         self._pix        = None
         self._scan_x     = 0
         self._detections = []
+        self._gt_boxes   = []
         self._scanning   = False
         self._scan_done  = False
         self._scan_timer.stop()
@@ -195,46 +258,84 @@ class XRayCanvas(QWidget):
                 painter.drawLine(lx, dy, lx, dy + ph)
 
             # Bounding boxes
-            if self._scan_done and self._detections:
-                sx = pw / 640.0
-                sy = ph / 480.0
-                for det in self._detections:
-                    x1, y1, x2, y2 = det.bbox
-                    bx1 = dx + int(x1 * sx);  by1 = dy + int(y1 * sy)
-                    bx2 = dx + int(x2 * sx);  by2 = dy + int(y2 * sy)
-                    bw  = bx2 - bx1;           bh  = by2 - by1
+            if self._scan_done:
+                sx = pw / float(self._orig_w)
+                sy = ph / float(self._orig_h)
 
-                    if   det.alert_level == AlertLevel.RED:    col = QColor('#FF1744')
-                    elif det.alert_level == AlertLevel.YELLOW: col = QColor('#FFB300')
-                    else:                                       col = QColor('#00C853')
+                # 1. Vẽ khung Ground Truth (Nhãn chuẩn - Nét đứt xanh lá)
+                if self._gt_boxes:
+                    gt_col = QColor('#00E676')
+                    for gt in self._gt_boxes:
+                        gx1, gy1, gx2, gy2 = gt['bbox']
+                        bx1 = dx + int(gx1 * sx);  by1 = dy + int(gy1 * sy)
+                        bx2 = dx + int(gx2 * sx);  by2 = dy + int(gy2 * sy)
+                        bw  = bx2 - bx1;           bh  = by2 - by1
 
-                    # Glow layers
-                    for g in [5, 3, 1]:
-                        gc = QColor(col.red(), col.green(), col.blue(), 35)
-                        painter.setPen(QPen(gc, g*3))
+                        painter.setPen(QPen(gt_col, 2, Qt.DashLine))
                         painter.setBrush(Qt.NoBrush)
-                        painter.drawRect(bx1 - g*2, by1 - g*2, bw + g*4, bh + g*4)
+                        painter.drawRect(bx1, by1, bw, bh)
 
-                    painter.setPen(QPen(col, 2))
-                    painter.drawRect(bx1, by1, bw, bh)
+                        # Tag nhãn Ground Truth đặt ở đáy khung
+                        tag = f"[GT] {gt['label']}"
+                        tw  = max(len(tag) * 7 + 10, 70)
+                        tr  = QRect(bx1, by2 + 2, tw, 18)
+                        painter.fillRect(tr, QColor(0, 230, 118, 220))
+                        painter.setPen(QColor('#002B11'))
+                        painter.setFont(QFont('Segoe UI', 8, QFont.Bold))
+                        painter.drawText(tr, Qt.AlignCenter, tag)
 
-                    # Corner marks
-                    cl = 14
-                    painter.setPen(QPen(col, 3))
-                    for (ax, ay) in [(bx1, by1), (bx2, by1), (bx1, by2), (bx2, by2)]:
-                        sx2 = 1 if ax == bx1 else -1
-                        sy2 = 1 if ay == by1 else -1
-                        painter.drawLine(ax, ay, ax + cl*sx2, ay)
-                        painter.drawLine(ax, ay, ax, ay + cl*sy2)
+                # 2. Vẽ khung AI Predictions (Mô hình YOLOv8s dự đoán - Nét liền phát sáng)
+                if self._detections:
+                    for det in self._detections:
+                        x1, y1, x2, y2 = det.bbox
+                        bx1 = dx + int(x1 * sx);  by1 = dy + int(y1 * sy)
+                        bx2 = dx + int(x2 * sx);  by2 = dy + int(y2 * sy)
+                        bw  = bx2 - bx1;           bh  = by2 - by1
 
-                    # Label tag
-                    tag = f"{det.emoji} {det.label_en}  {det.confidence:.0%}"
-                    tw  = max(len(tag) * 7 + 10, 80)
-                    tr  = QRect(bx1, by1 - 20, tw, 19)
-                    painter.fillRect(tr, col)
-                    painter.setPen(Qt.white)
-                    painter.setFont(QFont('Segoe UI', 8, QFont.Bold))
-                    painter.drawText(tr, Qt.AlignCenter, tag)
+                        if   det.alert_level == AlertLevel.RED:    col = QColor('#FF1744')
+                        elif det.alert_level == AlertLevel.YELLOW: col = QColor('#FFB300')
+                        else:                                       col = QColor('#00C853')
+
+                        # Glow layers
+                        for g in [5, 3, 1]:
+                            gc = QColor(col.red(), col.green(), col.blue(), 35)
+                            painter.setPen(QPen(gc, g*3))
+                            painter.setBrush(Qt.NoBrush)
+                            painter.drawRect(bx1 - g*2, by1 - g*2, bw + g*4, bh + g*4)
+
+                        painter.setPen(QPen(col, 2))
+                        painter.drawRect(bx1, by1, bw, bh)
+
+                        # Corner marks
+                        cl = 14
+                        painter.setPen(QPen(col, 3))
+                        for (ax, ay) in [(bx1, by1), (bx2, by1), (bx1, by2), (bx2, by2)]:
+                            sx2 = 1 if ax == bx1 else -1
+                            sy2 = 1 if ay == by1 else -1
+                            painter.drawLine(ax, ay, ax + cl*sx2, ay)
+                            painter.drawLine(ax, ay, ax, ay + cl*sy2)
+
+                        # Tỷ lệ trùng khớp IoU với nhãn Ground Truth
+                        best_iou = 0.0
+                        for gt in self._gt_boxes:
+                            iou = self._compute_iou(det.bbox, gt['bbox'])
+                            if iou > best_iou:
+                                best_iou = iou
+
+                        # Label tag ngắn gọn
+                        if best_iou >= 0.5:
+                            tag = f"{det.emoji} {det.label_en}  {det.confidence:.0%} · IoU {best_iou:.0%} ✓"
+                        elif best_iou >= 0.1:
+                            tag = f"{det.emoji} {det.label_en}  {det.confidence:.0%} · IoU {best_iou:.0%}"
+                        else:
+                            tag = f"{det.emoji} {det.label_en}  {det.confidence:.0%}"
+
+                        tw  = max(len(tag) * 7 + 12, 80)
+                        tr  = QRect(bx1, by1 - 20, tw, 19)
+                        painter.fillRect(tr, col)
+                        painter.setPen(Qt.white)
+                        painter.setFont(QFont('Segoe UI', 8, QFont.Bold))
+                        painter.drawText(tr, Qt.AlignCenter, tag)
 
         else:
             painter.setPen(QColor('#8A9BB5'))
@@ -248,6 +349,9 @@ class XRayCanvas(QWidget):
         painter.setFont(QFont('Courier New', 9, QFont.Bold))
         painter.drawText(12, 22, 'X-RAY SCANNER  //  LANE A')
         painter.drawText(12, 38, '83.03_C1')
+        painter.setPen(QColor('#00897B'))
+        painter.setFont(QFont('Segoe UI', 8))
+        painter.drawText(12, 54, '🟢 Nét đứt: Ground Truth  |  🔴/🟡 Nét liền: AI YOLOv8s')
         now = time.strftime('%H:%M:%S')
         painter.drawText(W - 220, 22, f'FRONT VIEW   {now}')
         painter.setPen(QColor('#8A9BB5'))
@@ -830,6 +934,19 @@ class ConveyorWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.engine   = DetectionEngine()
+         # ── Nạp mô hình YOLOv8s thật và in log kiểm chứng ──────
+        model_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            'models', 'ex1_yolov8_5cls_500ep', 'best.pt'
+        )
+        if os.path.exists(model_path):
+            if self.engine.load_model(model_path):
+                print(f"[OK] Đã nạp thành công mô hình AI thật từ: {model_path}")
+            else:
+                print("[CẢNH BÁO] Nạp mô hình thất bại, hệ thống chuyển về chế độ Demo!")
+        else:
+            print(f"[CẢNH BÁO] Không tìm thấy file best.pt tại: {model_path}")
+        # ────────────────────────────────────────────────────────
         self._queue   : List[str] = []
         self._idx     : int   = 0
         self._running : bool  = False
@@ -933,6 +1050,8 @@ class ConveyorWindow(QMainWindow):
 
         # Info bar
         self.info_bar = InfoBar()
+        if self.engine._model_loaded:
+            self.info_bar.update_mode("YOLOv8s (Real Model)")
         root.addWidget(self.info_bar)
 
     def _check_default_dir(self):

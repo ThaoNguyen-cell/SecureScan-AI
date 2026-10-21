@@ -1,0 +1,29 @@
+# === 1. Tệp bộ nhớ đệm và biên dịch của Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# === 2. Môi trường ảo (Virtual Environments) ===
+venv/
+.venv/
+env/
+ENV/
+
+# === 3. Tệp cấu hình của IDE và Trình soạn thảo ===
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# === 4. Tệp tạm của hệ điều hành ===
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*.crdownload
+
+# === 5. Nhật ký và dữ liệu tạm khi chạy ứng dụng ===
+*.log
+runs/
