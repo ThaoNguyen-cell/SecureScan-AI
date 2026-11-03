@@ -937,7 +937,7 @@ class ConveyorWindow(QMainWindow):
          # ── Nạp mô hình YOLOv8s thật và in log kiểm chứng ──────
         model_path = os.path.join(
             os.path.dirname(os.path.dirname(__file__)),
-            'models', 'ex1_yolov8_5cls_500ep', 'best.pt'
+            'models', 'ex1_yolov8_5cls_100ep', 'best.pt'
         )
         if os.path.exists(model_path):
             if self.engine.load_model(model_path):
