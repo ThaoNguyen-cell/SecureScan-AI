@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """
 X-Ray Viewer Panel
-Displays the X-ray image with detection bounding boxes and annotations
+Displays the X-ray image with detection bounding boxes, Dual-Energy Material Filters, and annotations
 """
 
 import os
 from typing import List, Optional
+import cv2
+import numpy as np
 
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QPushButton,
@@ -19,6 +21,7 @@ from PyQt5.QtGui import (
 )
 
 from ui.detection_engine import Detection, ScanResult, AlertLevel
+from ui.material_analyzer import MaterialAnalyzer, FILTER_MODES
 from ui.widgets import ScanLineOverlay
 from ui.styles import PRIMARY_BUTTON_STYLE, CARD_STYLE
 
@@ -28,7 +31,7 @@ from ui.styles import PRIMARY_BUTTON_STYLE, CARD_STYLE
 # ──────────────────────────────────────────────────────────────────────────────
 
 class XRayCanvas(QWidget):
-    """Renders the X-ray image with detection overlays, zoom/pan support."""
+    """Renders the X-ray image with detection overlays, zoom/pan, and Dual-Energy filters."""
 
     BBOX_COLORS = {
         AlertLevel.RED:    QColor('#FF1744'),
@@ -40,6 +43,7 @@ class XRayCanvas(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._raw_bgr: Optional[np.ndarray] = None
         self._pixmap: Optional[QPixmap] = None
         self._detections: List[Detection] = []
         self._scale = 1.0
@@ -48,7 +52,7 @@ class XRayCanvas(QWidget):
         self._hovered_det: Optional[int] = None
         self._show_boxes = True
         self._show_labels = True
-        self._color_filter = 'none'  # 'none', 'high_contrast', 'grayscale', 'negative'
+        self._color_filter = 'original'
         self._zoom_factor = 1.0
         self._image_scale = 1.0
         self._img_rect = QRectF()
@@ -59,10 +63,16 @@ class XRayCanvas(QWidget):
         self.setMinimumSize(400, 300)
 
     def load_image(self, path: str):
-        pm = QPixmap(path)
-        if pm.isNull():
-            # Create placeholder
-            pm = self._create_placeholder()
+        bgr = cv2.imread(path)
+        if bgr is not None:
+            self._raw_bgr = bgr
+            filtered = MaterialAnalyzer.apply_filter(bgr, self._color_filter)
+            pm = MaterialAnalyzer.bgr_to_qpixmap(filtered)
+        else:
+            self._raw_bgr = None
+            pm = QPixmap(path)
+            if pm.isNull():
+                pm = self._create_placeholder()
         self._pixmap = pm
         self._scale = 1.0
         self._offset = QPointF(0, 0)
@@ -71,6 +81,7 @@ class XRayCanvas(QWidget):
         self.update()
 
     def load_placeholder(self, text: str = "Chọn ảnh X-quang để bắt đầu phân tích"):
+        self._raw_bgr = None
         pm = self._create_placeholder(text)
         self._pixmap = pm
         self._detections = []
@@ -92,6 +103,9 @@ class XRayCanvas(QWidget):
 
     def set_color_filter(self, mode: str):
         self._color_filter = mode
+        if self._raw_bgr is not None:
+            filtered = MaterialAnalyzer.apply_filter(self._raw_bgr, self._color_filter)
+            self._pixmap = MaterialAnalyzer.bgr_to_qpixmap(filtered)
         self.update()
 
     def reset_zoom(self):
@@ -170,7 +184,6 @@ class XRayCanvas(QWidget):
 
     def _draw_background(self, p: QPainter, w: int, h: int):
         p.fillRect(0, 0, w, h, QColor('#050810'))
-        # Subtle grid
         p.setPen(QPen(QColor('#0D1526'), 1))
         step = 24
         for x in range(0, w, step):
@@ -222,22 +235,19 @@ class XRayCanvas(QWidget):
             # Corner accents
             cl = 12
             p.setPen(QPen(color, 3))
-            # TL
             p.drawLine(int(rx1), int(ry1), int(rx1 + cl), int(ry1))
             p.drawLine(int(rx1), int(ry1), int(rx1), int(ry1 + cl))
-            # TR
             p.drawLine(int(rx2), int(ry1), int(rx2 - cl), int(ry1))
             p.drawLine(int(rx2), int(ry1), int(rx2), int(ry1 + cl))
-            # BL
             p.drawLine(int(rx1), int(ry2), int(rx1 + cl), int(ry2))
             p.drawLine(int(rx1), int(ry2), int(rx1), int(ry2 - cl))
-            # BR
             p.drawLine(int(rx2), int(ry2), int(rx2 - cl), int(ry2))
             p.drawLine(int(rx2), int(ry2), int(rx2), int(ry2 - cl))
 
             # Label
             if self._show_labels:
-                label_text = f" {det.emoji} {det.label_vi}  {det.confidence*100:.0f}% "
+                mat_tag = f" [{det.material.material_tag}]" if det.material else ""
+                label_text = f" {det.emoji} {det.label_en}  {det.confidence*100:.0f}%{mat_tag} "
                 bg_color = QColor(color.red(), color.green(), color.blue(), 200)
                 fm = p.fontMetrics()
                 lw = fm.horizontalAdvance(label_text)
@@ -290,20 +300,17 @@ class XRayPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # ─ Canvas (must be created first, toolbar references it) ─
         self.canvas = XRayCanvas()
         self.canvas.load_placeholder()
 
         self.scan_overlay = ScanLineOverlay(self.canvas)
         self.scan_overlay.hide()
 
-        # ─ Toolbar ─
         toolbar = self._build_toolbar()
         layout.addWidget(toolbar)
 
         layout.addWidget(self.canvas, stretch=1)
 
-        # ─ Bottom info bar ─
         info_bar = self._build_info_bar()
         layout.addWidget(info_bar)
 
@@ -323,22 +330,21 @@ class XRayPanel(QFrame):
         layout.setContentsMargins(12, 4, 12, 4)
         layout.setSpacing(6)
 
-        title = QLabel("🔬  Màn hình phân tích X-quang")
-        title.setFont(QFont("Segoe UI", 11, QFont.Bold))
+        title = QLabel("MÀN HÌNH PHÂN TÍCH X-QUANG (DUAL-ENERGY)")
+        title.setFont(QFont("Segoe UI", 10, QFont.Bold))
         title.setStyleSheet("color: #E8EBF0;")
 
         layout.addWidget(title)
         layout.addStretch()
 
-        # Filter buttons
-        filter_lbl = QLabel("Bộ lọc:")
+        filter_lbl = QLabel("Lọc vật liệu:")
         filter_lbl.setStyleSheet("color: #8A93A8; font-size: 11px;")
         self.filter_combo = QComboBox()
-        self.filter_combo.addItems(["Chuẩn", "Tương phản cao", "Thang xám", "Đảo màu"])
-        self.filter_combo.setFixedWidth(130)
+        for _, short_code, title_txt, _, _ in FILTER_MODES:
+            self.filter_combo.addItem(f"{short_code} - {title_txt}")
+        self.filter_combo.setFixedWidth(210)
         self.filter_combo.currentIndexChanged.connect(self._on_filter_changed)
 
-        # View toggles
         btn_style = """
             QPushButton {
                 background: #141B2D; color: #8A93A8;
@@ -405,8 +411,8 @@ class XRayPanel(QFrame):
         return bar
 
     def _on_filter_changed(self, idx):
-        modes = ['none', 'high_contrast', 'grayscale', 'negative']
-        self.canvas.set_color_filter(modes[idx])
+        if 0 <= idx < len(FILTER_MODES):
+            self.canvas.set_color_filter(FILTER_MODES[idx][0])
 
     def load_image(self, path: str):
         self._current_path = path

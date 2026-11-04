@@ -13,6 +13,7 @@ from typing import List, Optional, Tuple
 from enum import Enum
 
 from PyQt5.QtCore import QObject, pyqtSignal, QThread
+from ui.material_analyzer import MaterialAnalyzer, MaterialProfile
 
 
 class AlertLevel(Enum):
@@ -23,20 +24,21 @@ class AlertLevel(Enum):
 
 THREAT_ITEMS = {
     # Red level - immediate alarm
-    'Gun':          {'level': AlertLevel.RED,    'label_en': 'Gun',            'emoji': '🔫'},
-    'Knife':        {'level': AlertLevel.RED,    'label_en': 'Large Knife',    'emoji': '🔪'},
-    'Explosive':    {'level': AlertLevel.RED,    'label_en': 'Explosive',      'emoji': '💣'},
-    'Bullet':       {'level': AlertLevel.RED,    'label_en': 'Ammunition',     'emoji': '🎯'},
-    'Baton':        {'level': AlertLevel.RED,    'label_en': 'Baton',          'emoji': '⚡'},
-    'Handcuffs':    {'level': AlertLevel.YELLOW, 'label_en': 'Handcuffs',      'emoji': '⛓'},
+    'Gun':          {'level': AlertLevel.RED,    'label_en': 'Firearm (Gun)',  'emoji': ''},
+    'Knife':        {'level': AlertLevel.RED,    'label_en': 'Blade (Knife)',  'emoji': ''},
+    'Explosive':    {'level': AlertLevel.RED,    'label_en': 'Explosive',      'emoji': ''},
+    'Bullet':       {'level': AlertLevel.RED,    'label_en': 'Ammunition',     'emoji': ''},
+    'Baton':        {'level': AlertLevel.RED,    'label_en': 'Baton',          'emoji': ''},
+    'Handcuffs':    {'level': AlertLevel.YELLOW, 'label_en': 'Handcuffs',      'emoji': ''},
     # Yellow level - caution
-    'Scissors':     {'level': AlertLevel.YELLOW, 'label_en': 'Scissors',       'emoji': '✂️'},
-    'Wrench':       {'level': AlertLevel.YELLOW, 'label_en': 'Wrench',         'emoji': '🔧'},
-    'Lighter':      {'level': AlertLevel.YELLOW, 'label_en': 'Lighter',        'emoji': '🔥'},
-    'PowerBank':    {'level': AlertLevel.YELLOW, 'label_en': 'Power Bank',     'emoji': '🔋'},
-    'Pliers':       {'level': AlertLevel.YELLOW, 'label_en': 'Pliers',         'emoji': '🗜'},
-    'Hammer':       {'level': AlertLevel.YELLOW, 'label_en': 'Hammer',         'emoji': '🔨'},
+    'Scissors':     {'level': AlertLevel.YELLOW, 'label_en': 'Scissors',       'emoji': ''},
+    'Wrench':       {'level': AlertLevel.YELLOW, 'label_en': 'Wrench',         'emoji': ''},
+    'Lighter':      {'level': AlertLevel.YELLOW, 'label_en': 'Lighter',        'emoji': ''},
+    'PowerBank':    {'level': AlertLevel.YELLOW, 'label_en': 'Power Bank',     'emoji': ''},
+    'Pliers':       {'level': AlertLevel.YELLOW, 'label_en': 'Pliers',         'emoji': ''},
+    'Hammer':       {'level': AlertLevel.YELLOW, 'label_en': 'Hammer',         'emoji': ''},
 }
+
 
 @dataclass
 class Detection:
@@ -46,6 +48,7 @@ class Detection:
     bbox: Tuple[int, int, int, int]   # x1, y1, x2, y2
     alert_level: AlertLevel
     emoji: str = ''
+    material: Optional[MaterialProfile] = None
 
 
 @dataclass
@@ -55,6 +58,7 @@ class ScanResult:
     overall_level: AlertLevel = AlertLevel.GREEN
     inference_time_ms: float = 0.0
     timestamp: float = field(default_factory=time.time)
+    baggage_material: Optional[MaterialProfile] = None
 
     @property
     def has_threat(self) -> bool:
@@ -143,6 +147,9 @@ class DetectionEngine(QObject):
             elapsed = (time.perf_counter() - t0) * 1000
             result.inference_time_ms = elapsed
 
+            # Phân tích thành phần vật liệu tổng thể của hành lý
+            result.baggage_material = MaterialAnalyzer.analyze_region(img)
+
             for r in results:
                 for box in r.boxes:
                     cls_id = int(box.cls[0])
@@ -156,13 +163,19 @@ class DetectionEngine(QObject):
                         'emoji': '⚠️'
                     })
 
+                    # Phân tích vật liệu theo màu sắc trong vùng Bounding Box
+                    mat_profile = MaterialAnalyzer.analyze_region(
+                        img, bbox=(x1, y1, x2, y2), item_label=label
+                    )
+
                     det = Detection(
                         label=label,
                         label_en=threat['label_en'],
                         confidence=conf,
                         bbox=(x1, y1, x2, y2),
                         alert_level=threat['level'],
-                        emoji=threat.get('emoji', '⚠️')
+                        emoji=threat.get('emoji', '⚠️'),
+                        material=mat_profile
                     )
                     result.detections.append(det)
 
@@ -176,6 +189,15 @@ class DetectionEngine(QObject):
         """Generate realistic-looking simulated detection results."""
         result = ScanResult(image_path=image_path)
         time.sleep(random.uniform(0.08, 0.25))  # Simulate processing time
+
+        img = None
+        try:
+            import cv2
+            img = cv2.imread(image_path)
+            if img is not None:
+                result.baggage_material = MaterialAnalyzer.analyze_region(img)
+        except Exception:
+            pass
 
         # Random scenario
         scenario = random.choices(
@@ -199,13 +221,15 @@ class DetectionEngine(QObject):
                 y1 = random.randint(50, base_h - 150)
                 x2 = x1 + random.randint(60, 140)
                 y2 = y1 + random.randint(40, 100)
+                mat = MaterialAnalyzer.analyze_region(img, (x1, y1, x2, y2), item) if img is not None else None
                 result.detections.append(Detection(
                     label=item,
                     label_en=info['label_en'],
                     confidence=random.uniform(0.72, 0.97),
                     bbox=(x1, y1, x2, y2),
                     alert_level=info['level'],
-                    emoji=info.get('emoji', '⚠️')
+                    emoji=info.get('emoji', '⚠️'),
+                    material=mat
                 ))
 
         elif scenario == 'red_threat':
@@ -215,13 +239,15 @@ class DetectionEngine(QObject):
             y1 = random.randint(60, base_h - 160)
             x2 = x1 + random.randint(80, 180)
             y2 = y1 + random.randint(50, 120)
+            mat = MaterialAnalyzer.analyze_region(img, (x1, y1, x2, y2), item) if img is not None else None
             result.detections.append(Detection(
                 label=item,
                 label_en=info['label_en'],
                 confidence=random.uniform(0.78, 0.99),
                 bbox=(x1, y1, x2, y2),
                 alert_level=info['level'],
-                emoji=info.get('emoji', '⚠️')
+                emoji=info.get('emoji', '⚠️'),
+                material=mat
             ))
 
         elif scenario == 'multi_threat':
@@ -233,13 +259,15 @@ class DetectionEngine(QObject):
                 y1 = random.randint(50, base_h - 150)
                 x2 = x1 + random.randint(70, 160)
                 y2 = y1 + random.randint(40, 110)
+                mat = MaterialAnalyzer.analyze_region(img, (x1, y1, x2, y2), item) if img is not None else None
                 result.detections.append(Detection(
                     label=item,
                     label_en=info['label_en'],
                     confidence=random.uniform(0.75, 0.98),
                     bbox=(x1, y1, x2, y2),
                     alert_level=info['level'],
-                    emoji=info.get('emoji', '⚠️')
+                    emoji=info.get('emoji', '⚠️'),
+                    material=mat
                 ))
 
         result.inference_time_ms = random.uniform(12, 85)
