@@ -34,11 +34,45 @@ else:
 # ─────────────────────────────────────────────────────────────
 # 2. Danh sách mô hình & Tên vật phẩm tiếng Việt
 # ─────────────────────────────────────────────────────────────
+_internal_ex4 = os.path.join(BASE_DIR, 'models', 'ex4_rtdetr_5cls_100ep', 'best.pt')
+_parent_ex4   = os.path.join(os.path.dirname(BASE_DIR), 'exp4_rtdetr_l_5cls_100e', 'exp4_rtdetr_l_5cls_100e', 'weights', 'best.pt')
+_ex4_path     = _internal_ex4 if os.path.exists(_internal_ex4) else _parent_ex4
+
+_internal_ex5 = os.path.join(BASE_DIR, 'models', 'ex5_yolov10x_5cls_100ep', 'best.pt')
+_parent_ex5   = os.path.join(os.path.dirname(BASE_DIR), 'exp5_yolov10x_5cls_100e', 'exp5_yolov10x_5cls_100e', 'weights', 'best.pt')
+_ex5_path     = _internal_ex5 if os.path.exists(_internal_ex5) else _parent_ex5
+
 AVAILABLE_MODELS = [
-    ("Mô hình YOLOv8s", os.path.join(BASE_DIR, 'models', 'ex1_yolov8_5cls_100ep', 'best.pt')),
-    ("Mô hình YOLO11s", os.path.join(BASE_DIR, 'models', 'ex2_yolo11_5cls_100ep', 'best.pt')),
-    ("Mô hình YOLOv9s", os.path.join(BASE_DIR, 'models', 'ex3_yolo9_5cls_100ep', 'best.pt')),
+    ("Mô hình YOLO11s",   os.path.join(BASE_DIR, 'models', 'ex2_yolo11_5cls_100ep', 'best.pt')),
+    ("Mô hình RT-DETR-L", _ex4_path),
+    ("Mô hình YOLOv9s",   os.path.join(BASE_DIR, 'models', 'ex3_yolo9_5cls_100ep', 'best.pt')),
+    ("Mô hình YOLOv8s",   os.path.join(BASE_DIR, 'models', 'ex1_yolov8_5cls_100ep', 'best.pt')),
+    ("Mô hình YOLOv10x",  _ex5_path),
 ]
+
+# Ngưỡng tin cậy hiệu chuẩn theo rủi ro (F_beta trên tập Validation, không rò rỉ Test):
+#   - RT-DETR-L (+5%): PP1a (F2 cho ĐỎ / F1 cho VÀNG) -> giảm bỏ sót dao còn 12.43%, FPR tổng 2.73%, FPR ĐỎ 0.53%
+#   - YOLOv10x (+5%) : PP1b (F2 cho ĐỎ / F0.5 cho VÀNG) -> FPR tổng 2.07%, FPR ĐỎ 0.73%
+#   - YOLO11s / YOLOv9s / YOLOv8s (+5%): giữ ngưỡng đồng nhất 0.35 (None) để bảo toàn FPR ĐỎ < 1%
+PER_CLASS_THRESHOLDS = {
+    "Mô hình RT-DETR-L": {
+        "Gun":      0.34,
+        "Knife":    0.24,
+        "Pliers":   0.53,
+        "Scissors": 0.72,
+        "Wrench":   0.66,
+    },
+    "Mô hình YOLOv10x": {
+        "Gun":      0.09,
+        "Knife":    0.11,
+        "Pliers":   0.71,
+        "Scissors": 0.67,
+        "Wrench":   0.70,
+    },
+    "Mô hình YOLO11s": None,
+    "Mô hình YOLOv9s": None,
+    "Mô hình YOLOv8s": None,
+}
 
 # Ánh xạ ID lớp trong file nhãn sang tên tiếng Anh chuẩn
 DATASET_CLASS_NAMES = {

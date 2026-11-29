@@ -27,3 +27,7 @@ desktop.ini
 # === 5. Nhật ký và dữ liệu tạm khi chạy ứng dụng ===
 *.log
 runs/
+data/securescan.db
+data/securescan.db-wal
+data/securescan.db-shm
+data/archive/

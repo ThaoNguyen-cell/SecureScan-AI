@@ -161,6 +161,8 @@ class ControlBar(QFrame):
     model_changed        = pyqtSignal(str, str)
     display_mode_changed = pyqtSignal(str)  # 'demo' hoặc 'real'
     tv_clicked           = pyqtSignal()     # Mở màn hình TV thông báo hành khách
+    history_clicked      = pyqtSignal()     # Mở cửa sổ Lịch sử soi chiếu (SQLite)
+    switch_shift_clicked = pyqtSignal()     # Đổi ca / đăng nhập nhân viên khác
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -169,43 +171,43 @@ class ControlBar(QFrame):
         self.setStyleSheet("ControlBar { background: #FFFFFF; border-bottom: 1px solid #CBD5E1; }")
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 6, 14, 6)
-        lay.setSpacing(8)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(6)
 
         # Cụm nút điều khiển băng chuyền
-        self.btn_import = self._btn("Chọn thư mục ảnh", '#2563EB', 120)
+        self.btn_import = self._btn("Chọn thư mục", '#2563EB', 96)
         self.btn_import.clicked.connect(self.import_clicked)
         lay.addWidget(self.btn_import)
 
-        self.btn_fwd = self._btn("Bắt đầu quét", '#16A34A', 95)
+        self.btn_fwd = self._btn("Bắt đầu", '#16A34A', 72)
         self.btn_fwd.clicked.connect(self.fwd_clicked)
         lay.addWidget(self.btn_fwd)
 
-        self.btn_rev = self._btn("Lùi lại", '#64748B', 65)
+        self.btn_rev = self._btn("Lùi lại", '#64748B', 58)
         self.btn_rev.clicked.connect(self.rev_clicked)
         lay.addWidget(self.btn_rev)
 
-        self.btn_stop = self._btn("Tạm dừng", '#DC2626', 85)
+        self.btn_stop = self._btn("Tạm dừng", '#DC2626', 76)
         self.btn_stop.clicked.connect(self.stop_clicked)
         self.btn_stop.setEnabled(False)
         lay.addWidget(self.btn_stop)
 
-        lay.addSpacing(10)
+        lay.addSpacing(6)
 
         # Cụm chuyển đổi 2 chế độ: Đối chiếu (Demo 2 khung) và Thực tế (1 khung)
-        mode_lbl = QLabel("Chế độ xem:")
+        mode_lbl = QLabel("Xem:")
         mode_lbl.setFont(px_font('Segoe UI', 12, True))
         mode_lbl.setStyleSheet("color: #334155; background: transparent; border: none;")
         lay.addWidget(mode_lbl)
 
-        self.btn_mode_demo = QPushButton("Đối chiếu (2 khung)")
+        self.btn_mode_demo = QPushButton("Đối chiếu")
         self.btn_mode_demo.setCursor(Qt.PointingHandCursor)
         self.btn_mode_demo.setFixedHeight(30)
         self.btn_mode_demo.setToolTip("Hiển thị cả khung Nhãn mẫu (xanh) và khung Dự đoán của máy học (đỏ/cam)")
         self.btn_mode_demo.clicked.connect(lambda: self.set_display_mode("demo"))
         lay.addWidget(self.btn_mode_demo)
 
-        self.btn_mode_real = QPushButton("Thực tế (1 khung)")
+        self.btn_mode_real = QPushButton("Thực tế")
         self.btn_mode_real.setCursor(Qt.PointingHandCursor)
         self.btn_mode_real.setFixedHeight(30)
         self.btn_mode_real.setToolTip("Chỉ hiển thị khung bao do mô hình máy học phát hiện")
@@ -224,23 +226,40 @@ class ControlBar(QFrame):
         lay.addWidget(mdl_lbl)
 
         self.model_combo = QComboBox()
-        self.model_combo.setFixedWidth(145)
+        self.model_combo.setFixedWidth(135)
         self.model_combo.setFixedHeight(30)
         self.model_combo.setStyleSheet("""
             QComboBox {
                 background: #F8FAFC;
                 color: #1E293B;
                 border: 1px solid #CBD5E1;
-                border-radius: 4px;
-                padding: 3px 8px;
+                border-radius: 5px;
+                padding: 3px 24px 3px 8px;
                 font-family: 'Segoe UI';
                 font-size: 12px;
+            }
+            QComboBox:hover { border-color: #94A3B8; }
+            QComboBox::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 24px;
+                border: none;
+                background: transparent;
+            }
+            QComboBox::down-arrow {
+                width: 0px;
+                height: 0px;
+                border-left: 4px solid transparent;
+                border-right: 4px solid transparent;
+                border-top: 5px solid #64748B;
+                margin-right: 6px;
             }
             QComboBox QAbstractItemView {
                 background: #FFFFFF;
                 color: #1E293B;
-                selection-background-color: #2563EB;
-                selection-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                selection-background-color: #EFF6FF;
+                selection-color: #1D4ED8;
                 font-size: 12px;
             }
         """)
@@ -269,10 +288,22 @@ class ControlBar(QFrame):
         lay.addSpacing(8)
 
         # Nút mở màn hình TV thông báo hành khách bên ngoài phòng soi chiếu
-        self.btn_tv = self._btn("Màn hình TV (0)", '#1E3A8A', 130)
+        self.btn_tv = self._btn("Màn hình TV (0)", '#1E3A8A', 118)
         self.btn_tv.setToolTip("Mở màn hình TV công cộng hiển thị tên hành khách, chuyến bay có hành lý bị giữ lại")
         self.btn_tv.clicked.connect(self.tv_clicked)
         lay.addWidget(self.btn_tv)
+
+        # Nút mở cửa sổ Lịch sử soi chiếu (CSDL SQLite)
+        self.btn_history = self._btn("Lịch sử", '#0D9488', 68)
+        self.btn_history.setToolTip("Tra cứu lịch sử soi chiếu, xem ảnh lưu trữ, xác nhận xử lý và xuất CSV")
+        self.btn_history.clicked.connect(self.history_clicked)
+        lay.addWidget(self.btn_history)
+
+        # Nút đổi ca nhanh (Shift Rotation)
+        self.btn_shift = self._btn("Đổi ca", '#475569', 64)
+        self.btn_shift.setToolTip("Đóng ca hiện tại và đăng nhập nhân viên soi chiếu kế tiếp")
+        self.btn_shift.clicked.connect(self.switch_shift_clicked)
+        lay.addWidget(self.btn_shift)
 
     def set_tv_count(self, count: int):
         """Cập nhật số lượng hành lý đang chờ trên nút Màn hình TV."""
@@ -378,17 +409,19 @@ class InfoBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(28)
+        self.setFixedHeight(32)
         self.setStyleSheet("InfoBar { background: #FFFFFF; border-top: 1px solid #CBD5E1; }")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 2, 14, 2)
-        lay.setSpacing(24)
+        lay.setContentsMargins(14, 4, 14, 4)
+        lay.setSpacing(18)
 
-        self._file  = self._mk("Tệp đang xem: —")
-        self._mode  = self._mk("Mô hình: YOLOv8s")
+        self._operator = self._mk("Ca trực: —")
+        self._file  = self._mk("Tệp: —")
+        self._mode  = self._mk("Mô hình: YOLO11s")
         self._count = self._mk("Đã kiểm tra: 0 túi")
         self._clock = self._mk(time.strftime('%H:%M:%S'))
 
+        lay.addWidget(self._operator)
         lay.addWidget(self._file)
         lay.addWidget(self._mode)
         lay.addWidget(self._count)
@@ -406,7 +439,12 @@ class InfoBar(QFrame):
         l.setStyleSheet("color: #475569; background: transparent; border: none;")
         return l
 
-    def update_file(self, n: str): self._file.setText(f"Tệp đang xem: {n}")
+    def update_operator(self, txt: str): self._operator.setText(txt)
+
+    def update_file(self, n: str):
+        short_n = n if len(n) <= 24 else f"{n[:15]}...{n[-6:]}"
+        self._file.setText(f"Tệp: {short_n}")
+        self._file.setToolTip(n)
     def update_mode(self, n: str): self._mode.setText(f"{n}")
     def update_view_mode(self, m: str): pass
     def update_filter(self, n: str): pass

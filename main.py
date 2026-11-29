@@ -10,10 +10,12 @@ import os
 import torch  
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QDialog
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 
+from ui.database import DatabaseManager
+from ui.login_dialog import LoginDialog
 from ui.conveyor_window import ConveyorWindow
 
 
@@ -29,7 +31,13 @@ def main():
     app_font = QFont("Segoe UI", 9)
     app.setFont(app_font)
 
-    window = ConveyorWindow()
+    db = DatabaseManager()
+    login = LoginDialog(db)
+    if login.exec_() != QDialog.Accepted:
+        sys.exit(0)
+
+    operator, lane_code = login.get_credentials()
+    window = ConveyorWindow(db=db, operator=operator, lane_code=lane_code)
     window.show()
     sys.exit(app.exec_())
 

@@ -9,9 +9,10 @@ import time
 import random
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from enum import Enum
 
+import torch
 from PyQt5.QtCore import QObject, pyqtSignal, QThread
 from ui.material_analyzer import MaterialAnalyzer, MaterialProfile
 
@@ -82,22 +83,37 @@ class DetectionEngine(QObject):
     progress_updated = pyqtSignal(int)
 
     def __init__(self, model_path: Optional[str] = None,
-                 confidence_threshold: float = 0.5,
+                 confidence_threshold: float = 0.35,
                  iou_threshold: float = 0.45):
         super().__init__()
         self.model_path = model_path
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
+        self.class_thresholds: Optional[Dict[str, float]] = None
         self.model = None
         self._simulation_mode = True
         self._model_loaded = False
         self.model_name = "Demo Mode"
 
+    def set_class_thresholds(self, thresholds: Optional[Dict[str, float]]):
+        """Thiết lập bộ ngưỡng tin cậy riêng theo từng lớp (None = dùng ngưỡng đồng nhất)."""
+        self.class_thresholds = dict(thresholds) if thresholds else None
+
     def load_model(self, model_path: str) -> bool:
-        """Attempt to load a YOLO model from path."""
+        """Attempt to load a YOLO or RT-DETR model from path."""
         try:
-            from ultralytics import YOLO
-            self.model = YOLO(model_path)
+            import pathlib
+            _orig_exists = pathlib.Path.exists
+            pathlib.Path.exists = lambda s: False if '.git' in str(s) else _orig_exists(s)
+            try:
+                if 'rtdetr' in model_path.lower():
+                    from ultralytics import RTDETR
+                    self.model = RTDETR(model_path)
+                else:
+                    from ultralytics import YOLO
+                    self.model = YOLO(model_path)
+            finally:
+                pathlib.Path.exists = _orig_exists
             self.model_path = model_path
             self._simulation_mode = False
             self._model_loaded = True
@@ -137,10 +153,16 @@ class DetectionEngine(QObject):
                 self.error_occurred.emit(f"Cannot read image: {image_path}")
                 return result
 
+            query_conf = (
+                min(self.class_thresholds.values())
+                if self.class_thresholds
+                else self.confidence_threshold
+            )
+
             t0 = time.perf_counter()
             results = self.model(
                 img,
-                conf=self.confidence_threshold,
+                conf=query_conf,
                 iou=self.iou_threshold,
                 verbose=False
             )
@@ -155,6 +177,13 @@ class DetectionEngine(QObject):
                     cls_id = int(box.cls[0])
                     conf = float(box.conf[0])
                     label = self.model.names[cls_id]
+
+                    # Áp dụng ngưỡng hiệu chuẩn riêng từng lớp (nếu được kích hoạt)
+                    if self.class_thresholds is not None:
+                        cls_thr = self.class_thresholds.get(label, self.confidence_threshold)
+                        if conf < cls_thr:
+                            continue
+
                     x1, y1, x2, y2 = map(int, box.xyxy[0])
 
                     threat = THREAT_ITEMS.get(label, {

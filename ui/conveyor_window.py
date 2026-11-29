@@ -9,16 +9,20 @@ import os
 import sys
 from typing import List, Optional
 
+import torch
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QFrame, QVBoxLayout, QHBoxLayout,
-    QPushButton, QFileDialog, QApplication, QMessageBox
+    QPushButton, QFileDialog, QApplication, QMessageBox, QDialog
 )
 from PyQt5.QtCore import Qt, QTimer, QThread, pyqtSignal
 
 from ui.config import (
-    SUPPORTED_EXTS, DEFAULT_SCAN_DIR, AVAILABLE_MODELS,
+    SUPPORTED_EXTS, DEFAULT_SCAN_DIR, AVAILABLE_MODELS, PER_CLASS_THRESHOLDS,
     ITEM_HOLD_MS, px_font, play_beep, get_vn_name
 )
+from ui.database import DatabaseManager, OperatorInfo
+from ui.login_dialog import LoginDialog
+from ui.history_dialog import HistoryDialog
 from ui.detection_engine import DetectionEngine, AlertLevel, ScanResult
 from ui.material_analyzer import FILTER_MODES
 from ui.conveyor_canvas import XRayCanvas
@@ -48,11 +52,28 @@ class SingleInferenceWorker(QThread):
 class ConveyorWindow(QMainWindow):
     """Cửa sổ chính của ứng dụng soi chiếu an ninh."""
 
-    def __init__(self):
+    def __init__(
+        self,
+        db: Optional[DatabaseManager] = None,
+        operator: Optional[OperatorInfo] = None,
+        lane_code: str = "T1-L01",
+    ):
         super().__init__()
+        self.db = db if db is not None else DatabaseManager()
+        self.operator = operator if operator is not None else OperatorInfo(
+            operator_id="tso01",
+            full_name="Nguyễn Văn An (Nhân viên soi chiếu)",
+            role="TSO",
+        )
+        self.lane_code = lane_code
+        self._session_id: int = self.db.start_session(self.operator.operator_id, self.lane_code)
+        self._last_scan_id: Optional[int] = None
+
         self.engine = DetectionEngine()
 
         default_name, default_path = AVAILABLE_MODELS[0]
+        self._active_model_label: str = default_name
+        self.engine.set_class_thresholds(PER_CLASS_THRESHOLDS.get(default_name))
         if os.path.exists(default_path):
             self.engine.load_model(default_path)
 
@@ -113,6 +134,8 @@ class ConveyorWindow(QMainWindow):
         self.ctrl.model_changed.connect(self._on_model_changed)
         self.ctrl.display_mode_changed.connect(self._on_display_mode_changed)
         self.ctrl.tv_clicked.connect(self._on_open_tv)
+        self.ctrl.history_clicked.connect(self._on_open_history)
+        self.ctrl.switch_shift_clicked.connect(self._on_switch_shift)
         root.addWidget(self.ctrl)
 
         # 2. Thanh lọc màu vật liệu
@@ -191,11 +214,21 @@ class ConveyorWindow(QMainWindow):
 
         # 4. Thanh trạng thái dưới cùng
         self.info_bar = InfoBar()
+        self.info_bar.update_operator(
+            f"Ca trực: {self.operator.operator_id} [{self.operator.role}] | Làn {self.lane_code}"
+        )
         if self.engine._model_loaded:
-            self.info_bar.update_mode(AVAILABLE_MODELS[0][0])
+            thr_tag = "Fβ" if self.engine.class_thresholds else "0.35"
+            self.info_bar.update_mode(
+                f"Mô hình: {AVAILABLE_MODELS[0][0].replace('Mô hình ', '')} ({thr_tag})"
+            )
         root.addWidget(self.info_bar)
 
     def closeEvent(self, event):
+        try:
+            self.db.end_session(self._session_id)
+        except Exception:
+            pass
         if self.tv_window.isVisible():
             self.tv_window.close()
         super().closeEvent(event)
@@ -229,6 +262,41 @@ class ConveyorWindow(QMainWindow):
         self.tv_window.raise_()
         self.tv_window.activateWindow()
 
+    def _on_open_history(self):
+        """Mở cửa sổ Lịch sử soi chiếu & Xác nhận xử lý từ CSDL SQLite."""
+        if self._running and not self._paused:
+            self._on_stop()
+        dlg = HistoryDialog(self.db, self.operator, self)
+        dlg.exec_()
+
+    def _on_switch_shift(self):
+        """Đổi ca trực nhanh: đóng ca hiện tại và mở đăng nhập nhân viên mới."""
+        if self._running and not self._paused:
+            self._on_stop()
+        dlg = LoginDialog(self.db, current_lane=self.lane_code, parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            new_op, new_lane = dlg.get_credentials()
+            if new_op is not None:
+                try:
+                    self.db.end_session(self._session_id)
+                except Exception:
+                    pass
+                self.operator = new_op
+                self.lane_code = new_lane
+                self._session_id = self.db.start_session(self.operator.operator_id, self.lane_code)
+                self._scanned = 0
+                self.info_bar.update_count(0)
+                self.info_bar.update_operator(
+                    f"Ca trực: {self.operator.operator_id} [{self.operator.role}] | Làn {self.lane_code}"
+                )
+                QMessageBox.information(
+                    self,
+                    "Đổi ca thành công",
+                    f"Đã mở ca soi chiếu mới (#{self._session_id}):\n"
+                    f"Nhân viên: {self.operator.full_name}\n"
+                    f"Làn soi chiếu: {self.lane_code}",
+                )
+
     def _on_tv_count_changed(self, count: int):
         self.ctrl.set_tv_count(count)
 
@@ -238,7 +306,25 @@ class ConveyorWindow(QMainWindow):
     def _on_model_changed(self, model_label: str, model_path: str):
         if os.path.exists(model_path):
             if self.engine.load_model(model_path):
-                self.info_bar.update_mode(model_label)
+                self._active_model_label = model_label
+                self.engine.set_class_thresholds(PER_CLASS_THRESHOLDS.get(model_label))
+                thr_tag = "Fβ" if self.engine.class_thresholds else "0.35"
+                self.info_bar.update_mode(
+                    f"Mô hình: {model_label.replace('Mô hình ', '')} ({thr_tag})"
+                )
+                if self._last_result is not None and os.path.exists(self._last_result.image_path):
+                    new_res = self.engine.infer(self._last_result.image_path)
+                    self._last_result = new_res
+                    self.canvas.show_result(new_res)
+                    self.alert_wgt.set_level(new_res.overall_level)
+                    self.mat_panel.update_material(new_res.baggage_material)
+                    self.items_panel.show_result(new_res)
+                    try:
+                        self._last_scan_id = self.db.save_scan(
+                            self._session_id, new_res, self._current_bag_info, self._active_model_label
+                        )
+                    except Exception:
+                        pass
         else:
             QMessageBox.warning(self, "Không tìm thấy mô hình", f"Không tìm thấy tệp:\n{model_path}")
 
@@ -311,23 +397,52 @@ class ConveyorWindow(QMainWindow):
 
     def _on_mark_search(self):
         """
-        Khi nhân viên nhấn 'Giữ lại & Gọi ra TV':
+        Khi nhân viên nhấn 'Gửi lại':
         Đưa thông tin hành khách, chuyến bay, mã thẻ của kiện hành lý hiện tại
-        ra màn hình TV bên ngoài phòng soi chiếu.
+        ra màn hình TV bên ngoài phòng soi chiếu và lưu quyết định vào CSDL SQLite.
         """
+        reason_note = "Nhân viên giữ lại kiểm tra thủ công"
         if self._current_bag_info is not None:
             if self._last_result and self._last_result.detections:
                 items_str = ", ".join(
                     get_vn_name(d.label) for d in self._last_result.detections
                 )
-                self._current_bag_info.reason_internal = f"Nghi vấn: {items_str}"
+                reason_note = f"Nghi vấn: {items_str}"
+                self._current_bag_info.reason_internal = reason_note
             self.tv_window.add_held_baggage(self._current_bag_info)
-            # Màn hình TV bên ngoài tự cập nhật ngầm, chỉ hiển thị cửa sổ khi người dùng bấm nút "Màn hình TV" trên thanh công cụ
+
+        if self._last_scan_id is not None:
+            try:
+                if self._last_result is not None:
+                    self.db.ensure_image_archived(
+                        self._last_scan_id,
+                        self._last_result.image_path,
+                        getattr(self._current_bag_info, "bag_tag", ""),
+                        retain=True,
+                    )
+                self.db.record_decision(
+                    self._last_scan_id,
+                    self.operator.operator_id,
+                    "MANUAL_INSPECT",
+                    reason_note,
+                )
+            except Exception:
+                pass
 
         if self._queue and (self._running or self._paused):
             self._on_fwd()
 
     def _on_clear(self):
+        if self._last_scan_id is not None:
+            try:
+                self.db.record_decision(
+                    self._last_scan_id,
+                    self.operator.operator_id,
+                    "CLEARED",
+                    "Nhân viên xác nhận cho qua",
+                )
+            except Exception:
+                pass
         if self._queue and (self._running or self._paused):
             self._on_fwd()
 
@@ -383,6 +498,17 @@ class ConveyorWindow(QMainWindow):
         self._scanned += 1
         self.info_bar.update_count(self._scanned)
         play_beep(result.overall_level)
+
+        # Tự động ghi nhận lượt quét vào CSDL SQLite (scan_records + detections)
+        try:
+            self._last_scan_id = self.db.save_scan(
+                self._session_id,
+                result,
+                self._current_bag_info,
+                self._active_model_label,
+            )
+        except Exception:
+            self._last_scan_id = None
 
         # Hệ thống chỉ đóng vai trò hỗ trợ cảnh báo trực quan cho nhân viên kiểm soát.
         # TUYỆT ĐỐI KHÔNG tự ý đưa hành lý ra TV nếu con người chưa bấm nút 'Gửi lại'.
