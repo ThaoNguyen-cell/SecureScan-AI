@@ -1,0 +1,5 @@
+exp_name,model,conf_thres,n_clean_images,fp_images,fpr_all_pct,fp_red_images,fpr_red_pct,top_fp_class,test_recall_pct,prec_1_to_10_pct,prec_1_to_100_pct,device
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,0.25,1500,96,6.4,21,1.4,Scissors,88.55,58.05,12.15,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,0.35,1500,70,4.67,14,0.93,Scissors,88.55,65.49,15.95,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,0.5,1500,53,3.53,10,0.67,Scissors,88.55,71.48,20.04,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,0.65,1500,31,2.07,6,0.4,Scissors,88.55,81.08,30.0,NVIDIA A100-SXM4-40GB

@@ -1,0 +1,7 @@
+exp_name,model,class,threat_level,precision,recall,map50,map50_95,imgsz,weights_mb,infer_ms,total_latency_ms
+exp5_yolov10x_5cls_100e,YOLOv10x,all,OVERALL,0.9456,0.8996,0.9378,0.7173,640,61.12,4.11,5.56
+exp5_yolov10x_5cls_100e,YOLOv10x,Gun,RED,0.9679,0.9662,0.9718,0.7649,640,61.12,4.11,5.56
+exp5_yolov10x_5cls_100e,YOLOv10x,Knife,RED,0.9447,0.8597,0.9113,0.6792,640,61.12,4.11,5.56
+exp5_yolov10x_5cls_100e,YOLOv10x,Pliers,YELLOW,0.9563,0.8883,0.9316,0.7131,640,61.12,4.11,5.56
+exp5_yolov10x_5cls_100e,YOLOv10x,Scissors,YELLOW,0.9584,0.8952,0.9511,0.7001,640,61.12,4.11,5.56
+exp5_yolov10x_5cls_100e,YOLOv10x,Wrench,YELLOW,0.9006,0.8887,0.9232,0.7292,640,61.12,4.11,5.56

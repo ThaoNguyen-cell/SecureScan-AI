@@ -1,0 +1,7 @@
+exp_name,model,class,threat_level,instances,precision,recall,map50,map50_95,imgsz,train_time_hours,device,params_million,gflops,weights_mb,infer_ms,total_latency_ms
+exp1_yolov8s_5cls_100e,YOLOv8s,all,OVERALL,3176,0.9508,0.8698,0.9265,0.6797,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8
+exp1_yolov8s_5cls_100e,YOLOv8s,Gun,RED,888,0.965,0.954,0.98,0.748,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8
+exp1_yolov8s_5cls_100e,YOLOv8s,Knife,RED,442,0.947,0.808,0.891,0.638,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8
+exp1_yolov8s_5cls_100e,YOLOv8s,Pliers,YELLOW,1110,0.955,0.868,0.941,0.69,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8
+exp1_yolov8s_5cls_100e,YOLOv8s,Scissors,YELLOW,206,0.959,0.897,0.909,0.639,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8
+exp1_yolov8s_5cls_100e,YOLOv8s,Wrench,YELLOW,530,0.926,0.823,0.913,0.684,640,1.225,Tesla T4,11.13,28.4,22.5,4.6,5.8

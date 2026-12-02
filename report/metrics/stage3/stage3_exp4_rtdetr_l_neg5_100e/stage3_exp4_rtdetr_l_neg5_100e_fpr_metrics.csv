@@ -1,0 +1,5 @@
+exp_name,model,conf_thres,n_clean_images,fp_images,fpr_all_pct,fp_red_images,fpr_red_pct,top_fp_class,test_recall_pct,prec_1_to_10_pct,prec_1_to_100_pct,device
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,0.25,1500,78,5.2,7,0.47,Scissors,91.18,63.68,14.92,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,0.35,1500,64,4.27,6,0.4,Scissors,91.18,68.12,17.61,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,0.5,1500,47,3.13,2,0.13,Scissors,91.18,74.42,22.54,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,0.65,1500,35,2.33,1,0.07,Scissors,91.18,79.62,28.1,Tesla T4

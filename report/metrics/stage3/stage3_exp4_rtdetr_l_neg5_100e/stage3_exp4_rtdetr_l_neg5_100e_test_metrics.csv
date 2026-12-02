@@ -1,0 +1,7 @@
+exp_name,model,class,threat_level,precision,recall,map50,map50_95,device
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,all,OVERALL,0.9806,0.9118,0.9545,0.7514,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,Gun,RED,0.9957,0.9686,0.9847,0.7927,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,Knife,RED,0.9779,0.8698,0.935,0.7205,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,Pliers,YELLOW,0.9819,0.9256,0.9649,0.7743,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,Scissors,YELLOW,0.987,0.925,0.9583,0.7419,Tesla T4
+stage3_exp4_rtdetr_l_neg5_100e,RT-DETR-L + 5% Ảnh Âm Tính,Wrench,YELLOW,0.9603,0.8698,0.9295,0.7275,Tesla T4

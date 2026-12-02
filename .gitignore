@@ -31,3 +31,7 @@ data/securescan.db
 data/securescan.db-wal
 data/securescan.db-shm
 data/archive/
+
+# === 6. Tệp Word sinh tự động từ mã nguồn báo cáo ===
+report/output/
+report/output/*.docx

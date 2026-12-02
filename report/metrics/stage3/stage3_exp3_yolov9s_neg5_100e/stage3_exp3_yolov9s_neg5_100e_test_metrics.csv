@@ -1,0 +1,7 @@
+exp_name,model,class,threat_level,precision,recall,map50,map50_95,device
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,all,OVERALL,0.9492,0.8855,0.9352,0.7025,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,Gun,RED,0.9828,0.9649,0.991,0.7752,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,Knife,RED,0.9379,0.804,0.8985,0.6311,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,Pliers,YELLOW,0.9454,0.895,0.9459,0.7272,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,Scissors,YELLOW,0.9468,0.9,0.9191,0.6783,NVIDIA A100-SXM4-40GB
+stage3_exp3_yolov9s_neg5_100e,YOLOv9s Refined + 5% Ảnh Âm Tính,Wrench,YELLOW,0.9329,0.8637,0.9213,0.7006,NVIDIA A100-SXM4-40GB

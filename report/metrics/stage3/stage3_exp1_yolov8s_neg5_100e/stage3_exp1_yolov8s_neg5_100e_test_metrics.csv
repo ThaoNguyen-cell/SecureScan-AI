@@ -1,0 +1,7 @@
+exp_name,model,class,threat_level,precision,recall,map50,map50_95,device
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,all,OVERALL,0.9524,0.8589,0.924,0.6842,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,Gun,RED,0.9889,0.9578,0.9834,0.7663,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,Knife,RED,0.9343,0.7811,0.8642,0.6198,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,Pliers,YELLOW,0.9579,0.8588,0.9311,0.7063,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,Scissors,YELLOW,0.9476,0.875,0.9234,0.6571,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,Wrench,YELLOW,0.9332,0.8221,0.918,0.6714,Tesla T4

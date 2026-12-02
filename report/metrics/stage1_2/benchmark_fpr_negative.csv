@@ -1,0 +1,21 @@
+model,conf_thres,n_clean_images,fp_images,fpr_all_pct,fp_red_images,fpr_red_pct,total_fp_boxes,top_fp_class,test_recall_pct,prec_1_to_10_pct,prec_1_to_100_pct,device
+YOLOv8s,0.25,1500,129,8.6,32,2.13,148,Scissors,87.1,50.32,9.2,Tesla T4
+YOLOv8s,0.35,1500,105,7.0,23,1.53,115,Scissors,87.1,55.44,11.07,Tesla T4
+YOLOv8s,0.5,1500,78,5.2,17,1.13,82,Scissors,87.1,62.62,14.35,Tesla T4
+YOLOv8s,0.65,1500,47,3.13,8,0.53,49,Scissors,87.1,73.54,21.75,Tesla T4
+YOLO11s Refined,0.25,1500,132,8.8,19,1.27,151,Scissors,88.33,50.09,9.12,Tesla T4
+YOLO11s Refined,0.35,1500,102,6.8,17,1.13,114,Scissors,88.33,56.5,11.5,Tesla T4
+YOLO11s Refined,0.5,1500,76,5.07,12,0.8,83,Scissors,88.33,63.55,14.85,Tesla T4
+YOLO11s Refined,0.65,1500,43,2.87,4,0.27,46,Scissors,88.33,75.5,23.55,Tesla T4
+YOLOv9s Refined,0.25,1500,125,8.33,33,2.2,143,Scissors,86.72,51.0,9.43,Tesla T4
+YOLOv9s Refined,0.35,1500,104,6.93,27,1.8,118,Scissors,86.72,55.57,11.12,Tesla T4
+YOLOv9s Refined,0.5,1500,72,4.8,18,1.2,79,Scissors,86.72,64.37,15.3,Tesla T4
+YOLOv9s Refined,0.65,1500,42,2.8,9,0.6,44,Scissors,86.72,75.59,23.65,Tesla T4
+RT-DETR-L,0.25,1500,170,11.33,21,1.4,208,Scissors,91.76,44.74,7.49,Tesla T4
+RT-DETR-L,0.35,1500,128,8.53,13,0.87,148,Scissors,91.76,51.81,9.71,Tesla T4
+RT-DETR-L,0.5,1500,90,6.0,8,0.53,98,Scissors,91.76,60.46,13.26,Tesla T4
+RT-DETR-L,0.65,1500,67,4.47,7,0.47,74,Scissors,91.76,67.26,17.04,Tesla T4
+YOLOv10x,0.25,1500,94,6.27,17,1.13,99,Scissors,89.87,58.92,12.54,Tesla T4
+YOLOv10x,0.35,1500,78,5.2,13,0.87,83,Scissors,89.87,63.35,14.74,Tesla T4
+YOLOv10x,0.5,1500,55,3.67,6,0.4,58,Scissors,89.87,71.02,19.69,Tesla T4
+YOLOv10x,0.65,1500,41,2.73,3,0.2,44,Scissors,89.87,76.68,24.74,Tesla T4

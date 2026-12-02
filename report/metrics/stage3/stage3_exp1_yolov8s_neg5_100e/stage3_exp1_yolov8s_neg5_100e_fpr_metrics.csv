@@ -1,0 +1,5 @@
+exp_name,model,conf_thres,n_clean_images,fp_images,fpr_all_pct,fp_red_images,fpr_red_pct,top_fp_class,test_recall_pct,prec_1_to_10_pct,prec_1_to_100_pct,device
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,0.25,1500,79,5.27,12,0.8,Scissors,85.89,61.99,14.02,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,0.35,1500,64,4.27,10,0.67,Scissors,85.89,66.81,16.76,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,0.5,1500,39,2.6,4,0.27,Scissors,85.89,76.76,24.83,Tesla T4
+stage3_exp1_yolov8s_neg5_100e,YOLOv8s + 5% Ảnh Âm Tính,0.65,1500,30,2.0,3,0.2,Scissors,85.89,81.11,30.04,Tesla T4

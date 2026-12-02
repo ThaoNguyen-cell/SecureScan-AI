@@ -1,0 +1,7 @@
+model,imgsz,params_m,gflops,weights_mb,preprocess_ms,inference_ms,postprocess_ms,total_wall_ms,std_ms,p50_ms,iqr_ms,p95_ms,p99_ms,fps,fps_median,device,image_source,num_images
+YOLOv8s,640,11.14,0.0,21.46,1.05,13.09,1.96,16.63,13.18,11.33,4.15,46.07,69.43,60.14,88.25,Tesla T4,roboflow_sixray4_test,831
+YOLO11s Refined (640),640,9.43,0.0,18.27,0.72,9.95,1.26,12.3,2.35,11.46,2.59,17.35,19.94,81.3,87.3,Tesla T4,roboflow_sixray4_test,831
+YOLO11s (imgsz=1024),1024,9.43,0.0,18.31,2.95,18.18,1.28,22.79,3.32,22.99,4.2,27.76,29.92,43.87,43.49,Tesla T4,roboflow_sixray4_test,831
+YOLOv9s Refined,640,7.29,0.0,14.51,0.71,18.03,1.27,20.39,6.17,18.08,4.6,29.65,42.91,49.05,55.31,Tesla T4,roboflow_sixray4_test,831
+RT-DETR-L,640,32.82,0.0,63.17,1.78,41.55,0.59,44.31,2.6,43.52,2.81,50.25,52.62,22.57,22.98,Tesla T4,roboflow_sixray4_test,831
+YOLOv10x,640,31.66,0.0,61.12,0.8,44.92,1.41,47.58,7.27,47.26,9.03,58.22,59.84,21.02,21.16,Tesla T4,roboflow_sixray4_test,831

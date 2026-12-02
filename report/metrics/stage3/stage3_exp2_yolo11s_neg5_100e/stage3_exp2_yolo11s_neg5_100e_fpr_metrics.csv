@@ -1,0 +1,5 @@
+exp_name,model,conf_thres,n_clean_images,fp_images,fpr_all_pct,fp_red_images,fpr_red_pct,top_fp_class,test_recall_pct,prec_1_to_10_pct,prec_1_to_100_pct,device
+stage3_exp2_yolo11s_neg5_100e,YOLO11s Refined + 5% Ảnh Âm Tính,0.25,1500,79,5.27,14,0.93,Scissors,86.49,62.15,14.11,NVIDIA L4
+stage3_exp2_yolo11s_neg5_100e,YOLO11s Refined + 5% Ảnh Âm Tính,0.35,1500,65,4.33,10,0.67,Scissors,86.49,66.62,16.64,NVIDIA L4
+stage3_exp2_yolo11s_neg5_100e,YOLO11s Refined + 5% Ảnh Âm Tính,0.5,1500,48,3.2,7,0.47,Scissors,86.49,72.99,21.28,NVIDIA L4
+stage3_exp2_yolo11s_neg5_100e,YOLO11s Refined + 5% Ảnh Âm Tính,0.65,1500,34,2.27,3,0.2,Scissors,86.49,79.23,27.62,NVIDIA L4
