@@ -393,10 +393,25 @@ class ControlBar(QFrame):
         pass
 
     def set_running(self, running: bool):
-        self.btn_fwd.setEnabled(not running)
-        self.btn_rev.setEnabled(not running)
-        self.btn_stop.setEnabled(running)
-        self.btn_import.setEnabled(not running)
+        self.set_belt_state("forward" if running else "stopped")
+
+    def set_belt_state(self, state: str):
+        """Cập nhật trạng thái nút điều khiển theo chiều băng chuyền ('stopped' | 'forward' | 'reverse')."""
+        if state == "forward":
+            self.btn_fwd.setEnabled(False)
+            self.btn_rev.setEnabled(True)
+            self.btn_stop.setEnabled(True)
+            self.btn_import.setEnabled(False)
+        elif state == "reverse":
+            self.btn_fwd.setEnabled(True)
+            self.btn_rev.setEnabled(False)
+            self.btn_stop.setEnabled(True)
+            self.btn_import.setEnabled(False)
+        else:
+            self.btn_fwd.setEnabled(True)
+            self.btn_rev.setEnabled(True)
+            self.btn_stop.setEnabled(False)
+            self.btn_import.setEnabled(True)
 
 
 # ─────────────────────────────────────────────────────────────

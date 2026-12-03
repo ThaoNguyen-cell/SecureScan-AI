@@ -7,6 +7,8 @@ Kết nối màn hình soi chiếu nội bộ với Màn hình TV Thông báo H�
 
 import os
 import sys
+import queue
+import threading
 from typing import List, Optional
 
 import torch
@@ -14,39 +16,70 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QFrame, QVBoxLayout, QHBoxLayout,
     QPushButton, QFileDialog, QApplication, QMessageBox, QDialog
 )
-from PyQt5.QtCore import Qt, QTimer, QThread, pyqtSignal
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 
 from ui.config import (
     SUPPORTED_EXTS, DEFAULT_SCAN_DIR, AVAILABLE_MODELS, PER_CLASS_THRESHOLDS,
-    ITEM_HOLD_MS, px_font, play_beep, get_vn_name
+    px_font, play_beep, get_vn_name
 )
 from ui.database import DatabaseManager, OperatorInfo
 from ui.login_dialog import LoginDialog
 from ui.history_dialog import HistoryDialog
 from ui.detection_engine import DetectionEngine, AlertLevel, ScanResult
 from ui.material_analyzer import FILTER_MODES
-from ui.conveyor_canvas import XRayCanvas
+from ui.conveyor_canvas import XRayCanvas, BeltBag
 from ui.conveyor_bars import ControlBar, MaterialFilterBar, InfoBar
 from ui.conveyor_panels import (
     AlertLevelWidget, MaterialTelemetryPanel, ItemsPanel, BaggageTagPanel
 )
 from ui.passenger_tv_window import (
-    PassengerTVWindow, HeldBaggageItem, get_baggage_tag_info
+    PassengerTVWindow, HeldBaggageItem
 )
 
 
-class SingleInferenceWorker(QThread):
-    """Luồng chạy ngầm nhận diện ảnh để không làm đơ giao diện."""
-    done = pyqtSignal(object)
+class PrefetchInferenceWorker(QThread):
+    """
+    Luồng nền nhận diện hàng đợi ảnh nạp trước trên băng chuyền,
+    giúp băng chuyền trượt mượt ~60 FPS mà không bị khựng khi AI suy luận.
+    """
+    done = pyqtSignal(int, int, object, bool)  # gen, bag_uid, ScanResult, is_refresh
 
-    def __init__(self, engine: DetectionEngine, path: str):
-        super().__init__()
+    def __init__(self, engine: DetectionEngine, engine_lock: threading.Lock, parent=None):
+        super().__init__(parent)
         self.engine = engine
-        self.path   = path
+        self._lock = engine_lock
+        self._jobs: "queue.Queue[Optional[tuple]]" = queue.Queue()
+        self._stop_flag = False
+
+    def enqueue(self, gen: int, bag_uid: int, path: str, is_refresh: bool = False):
+        if not self._stop_flag:
+            self._jobs.put((gen, bag_uid, path, is_refresh))
+
+    def clear_pending(self):
+        while True:
+            try:
+                self._jobs.get_nowait()
+            except queue.Empty:
+                break
+
+    def stop(self):
+        self._stop_flag = True
+        self.clear_pending()
+        self._jobs.put(None)
 
     def run(self):
-        result = self.engine.infer(self.path)
-        self.done.emit(result)
+        while not self._stop_flag:
+            job = self._jobs.get()
+            if job is None or self._stop_flag:
+                break
+            gen, bag_uid, path, is_refresh = job
+            try:
+                with self._lock:
+                    result = self.engine.infer(path)
+                if not self._stop_flag:
+                    self.done.emit(gen, bag_uid, result, is_refresh)
+            except Exception:
+                pass
 
 
 class ConveyorWindow(QMainWindow):
@@ -70,6 +103,8 @@ class ConveyorWindow(QMainWindow):
         self._last_scan_id: Optional[int] = None
 
         self.engine = DetectionEngine()
+        self._engine_lock = threading.Lock()
+        self._infer_gen: int = 1
 
         default_name, default_path = AVAILABLE_MODELS[0]
         self._active_model_label: str = default_name
@@ -78,27 +113,21 @@ class ConveyorWindow(QMainWindow):
             self.engine.load_model(default_path)
 
         self._queue   : List[str] = []
-        self._idx     : int   = 0
         self._running : bool  = False
         self._paused  : bool  = False
         self._scanned : int   = 0
         self._speed   : float = 1.0
-        self._worker  : Optional[SingleInferenceWorker] = None
-        self._pending_result  : Optional[ScanResult] = None
         self._last_result     : Optional[ScanResult] = None
         self._current_bag_info: Optional[HeldBaggageItem] = None
+
+        # Luồng nền nhận diện nạp trước các kiện hành lý trên băng chuyền
+        self._infer_worker = PrefetchInferenceWorker(self.engine, self._engine_lock, self)
+        self._infer_worker.done.connect(self._on_inference_done)
+        self._infer_worker.start()
 
         # Cửa sổ Màn hình TV Thông báo Hành khách bên ngoài phòng soi chiếu
         self.tv_window = PassengerTVWindow()
         self.tv_window.count_changed.connect(self._on_tv_count_changed)
-
-        self._next_timer = QTimer(self)
-        self._next_timer.setSingleShot(True)
-        self._next_timer.timeout.connect(self._advance_queue)
-
-        self._check_timer = QTimer(self)
-        self._check_timer.setInterval(80)
-        self._check_timer.timeout.connect(self._check_scan_done)
 
         self._setup_window()
         self._build_ui()
@@ -151,6 +180,10 @@ class ConveyorWindow(QMainWindow):
         root.addWidget(content, 1)
 
         self.canvas = XRayCanvas()
+        self.canvas.bag_needs_inference.connect(self._on_bag_needs_inference)
+        self.canvas.active_bag_changed.connect(self._on_active_bag_changed)
+        self.canvas.bag_inspected.connect(self._on_bag_inspected)
+        self.canvas.reverse_limit_reached.connect(self._on_reverse_limit_reached)
         cl.addWidget(self.canvas, 1)
 
         right = QFrame()
@@ -225,6 +258,12 @@ class ConveyorWindow(QMainWindow):
         root.addWidget(self.info_bar)
 
     def closeEvent(self, event):
+        try:
+            self.canvas.pause(emergency=False)
+            self._infer_worker.stop()
+            self._infer_worker.wait(1500)
+        except Exception:
+            pass
         try:
             self.db.end_session(self._session_id)
         except Exception:
@@ -305,26 +344,45 @@ class ConveyorWindow(QMainWindow):
 
     def _on_model_changed(self, model_label: str, model_path: str):
         if os.path.exists(model_path):
-            if self.engine.load_model(model_path):
-                self._active_model_label = model_label
-                self.engine.set_class_thresholds(PER_CLASS_THRESHOLDS.get(model_label))
+            self._infer_gen += 1
+            self._infer_worker.clear_pending()
+            with self._engine_lock:
+                loaded = self.engine.load_model(model_path)
+                if loaded:
+                    self._active_model_label = model_label
+                    self.engine.set_class_thresholds(PER_CLASS_THRESHOLDS.get(model_label))
+            if loaded:
                 thr_tag = "Fβ" if self.engine.class_thresholds else "0.35"
                 self.info_bar.update_mode(
                     f"Mô hình: {model_label.replace('Mô hình ', '')} ({thr_tag})"
                 )
-                if self._last_result is not None and os.path.exists(self._last_result.image_path):
-                    new_res = self.engine.infer(self._last_result.image_path)
+
+                active_bag = self.canvas.get_active_bag()
+                if active_bag is not None and os.path.exists(active_bag.path):
+                    with self._engine_lock:
+                        new_res = self.engine.infer(active_bag.path)
+                    active_bag.result = new_res
                     self._last_result = new_res
-                    self.canvas.show_result(new_res)
+                    self._current_bag_info = active_bag.bag_info
+                    self.canvas.refresh_bag_result(active_bag.uid, new_res)
                     self.alert_wgt.set_level(new_res.overall_level)
                     self.mat_panel.update_material(new_res.baggage_material)
                     self.items_panel.show_result(new_res)
                     try:
-                        self._last_scan_id = self.db.save_scan(
-                            self._session_id, new_res, self._current_bag_info, self._active_model_label
+                        active_bag.scan_id = self.db.save_scan(
+                            self._session_id, new_res, active_bag.bag_info, self._active_model_label
                         )
+                        self._last_scan_id = active_bag.scan_id
                     except Exception:
                         pass
+
+                # Chạy lại nhận diện ngầm cho các kiện khác đang hiển thị trên băng chuyền
+                for bag in self.canvas.get_visible_and_buffered_bags():
+                    if active_bag is not None and bag.uid == active_bag.uid:
+                        continue
+                    self._infer_worker.enqueue(
+                        self._infer_gen, bag.uid, bag.path, is_refresh=bag.inspected
+                    )
         else:
             QMessageBox.warning(self, "Không tìm thấy mô hình", f"Không tìm thấy tệp:\n{model_path}")
 
@@ -350,8 +408,24 @@ class ConveyorWindow(QMainWindow):
                 f"Không có tệp ảnh hợp lệ trong thư mục:\n{path}"
             )
             return
-        self._queue = imgs * 9999
-        self._idx   = 0
+
+        self._infer_gen += 1
+        self._infer_worker.clear_pending()
+
+        self._queue = imgs
+        self._running = False
+        self._paused = False
+        self._last_result = None
+        self._current_bag_info = None
+        self._last_scan_id = None
+
+        self.canvas.set_image_queue(imgs)
+        self.ctrl.btn_stop.setText("Tạm dừng")
+        self.ctrl.btn_stop.setStyleSheet(
+            "QPushButton { background:#DC2626; color:white; border:none;"
+            "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
+        )
+        self.ctrl.set_belt_state("stopped")
         self.info_bar.update_file(f"{len(imgs)} ảnh ({os.path.basename(path)})")
 
     def _on_fwd(self):
@@ -363,37 +437,69 @@ class ConveyorWindow(QMainWindow):
             return
         self._running = True
         self._paused  = False
-        self.ctrl.set_running(True)
+        self.ctrl.set_belt_state("forward")
         self.ctrl.btn_stop.setText("Tạm dừng")
         self.ctrl.btn_stop.setStyleSheet(
             "QPushButton { background:#DC2626; color:white; border:none;"
             "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
         )
-        self._advance_queue()
+        self.canvas.start_forward()
 
     def _on_rev(self):
         if not self._queue:
             return
-        self._idx = max(0, self._idx - 2)
+        if not self.canvas.start_reverse():
+            return
         self._running = True
         self._paused  = False
-        self.ctrl.set_running(True)
-        self._advance_queue()
-
-    def _on_stop(self):
-        if not self._running:
-            return
-        self._paused = True
-        self._next_timer.stop()
-        self._check_timer.stop()
-        self.ctrl.btn_stop.setText("Đã dừng")
+        self.ctrl.set_belt_state("reverse")
+        self.ctrl.btn_stop.setText("Tạm dừng")
         self.ctrl.btn_stop.setStyleSheet(
-            "QPushButton { background:#D97706; color:white; border:none;"
+            "QPushButton { background:#DC2626; color:white; border:none;"
             "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
         )
-        self.ctrl.set_running(False)
-        self.ctrl.btn_fwd.setEnabled(True)
-        self.ctrl.btn_rev.setEnabled(True)
+
+    def _on_stop(self, emergency: bool = False):
+        if not self._running and not emergency:
+            return
+        self._running = False
+        self._paused  = True
+        self.canvas.pause(emergency=emergency)
+        if emergency:
+            self.ctrl.btn_stop.setText("Dừng khẩn cấp")
+            self.ctrl.btn_stop.setStyleSheet(
+                "QPushButton { background:#B91C1C; color:white; border:none;"
+                "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
+            )
+        else:
+            self.ctrl.btn_stop.setText("Đã dừng")
+            self.ctrl.btn_stop.setStyleSheet(
+                "QPushButton { background:#D97706; color:white; border:none;"
+                "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
+            )
+        self.ctrl.set_belt_state("stopped")
+
+    def _on_reverse_limit_reached(self):
+        self._on_stop(emergency=False)
+
+    def _ensure_bag_saved(self, bag: Optional[BeltBag]):
+        """Đảm bảo kiện hành lý đã được ghi nhận vào SQLite trước khi lưu quyết định xử lý."""
+        if bag is None or bag.scan_id is not None or bag.result is None:
+            return
+        try:
+            bag.scan_id = self.db.save_scan(
+                self._session_id,
+                bag.result,
+                bag.bag_info,
+                self._active_model_label,
+            )
+            self._last_scan_id = bag.scan_id
+            if not bag.inspected:
+                bag.inspected = True
+                self._scanned += 1
+                self.info_bar.update_count(self._scanned)
+        except Exception:
+            pass
 
     def _on_mark_search(self):
         """
@@ -401,27 +507,34 @@ class ConveyorWindow(QMainWindow):
         Đưa thông tin hành khách, chuyến bay, mã thẻ của kiện hành lý hiện tại
         ra màn hình TV bên ngoài phòng soi chiếu và lưu quyết định vào CSDL SQLite.
         """
+        active_bag = self.canvas.get_active_bag()
+        self._ensure_bag_saved(active_bag)
+
+        bag_info = active_bag.bag_info if active_bag is not None else self._current_bag_info
+        scan_res = active_bag.result if active_bag is not None else self._last_result
+        scan_id  = active_bag.scan_id if active_bag is not None else self._last_scan_id
+
         reason_note = "Nhân viên giữ lại kiểm tra thủ công"
-        if self._current_bag_info is not None:
-            if self._last_result and self._last_result.detections:
+        if bag_info is not None:
+            if scan_res and scan_res.detections:
                 items_str = ", ".join(
-                    get_vn_name(d.label) for d in self._last_result.detections
+                    get_vn_name(d.label) for d in scan_res.detections
                 )
                 reason_note = f"Nghi vấn: {items_str}"
-                self._current_bag_info.reason_internal = reason_note
-            self.tv_window.add_held_baggage(self._current_bag_info)
+                bag_info.reason_internal = reason_note
+            self.tv_window.add_held_baggage(bag_info)
 
-        if self._last_scan_id is not None:
+        if scan_id is not None:
             try:
-                if self._last_result is not None:
+                if scan_res is not None:
                     self.db.ensure_image_archived(
-                        self._last_scan_id,
-                        self._last_result.image_path,
-                        getattr(self._current_bag_info, "bag_tag", ""),
+                        scan_id,
+                        scan_res.image_path,
+                        getattr(bag_info, "bag_tag", ""),
                         retain=True,
                     )
                 self.db.record_decision(
-                    self._last_scan_id,
+                    scan_id,
                     self.operator.operator_id,
                     "MANUAL_INSPECT",
                     reason_note,
@@ -429,20 +542,31 @@ class ConveyorWindow(QMainWindow):
             except Exception:
                 pass
 
+        if active_bag is not None:
+            self.canvas.mark_bag_decision(active_bag.uid, "MANUAL_INSPECT")
+
         if self._queue and (self._running or self._paused):
             self._on_fwd()
 
     def _on_clear(self):
-        if self._last_scan_id is not None:
+        active_bag = self.canvas.get_active_bag()
+        self._ensure_bag_saved(active_bag)
+        scan_id = active_bag.scan_id if active_bag is not None else self._last_scan_id
+
+        if scan_id is not None:
             try:
                 self.db.record_decision(
-                    self._last_scan_id,
+                    scan_id,
                     self.operator.operator_id,
                     "CLEARED",
                     "Nhân viên xác nhận cho qua",
                 )
             except Exception:
                 pass
+
+        if active_bag is not None:
+            self.canvas.mark_bag_decision(active_bag.uid, "CLEARED")
+
         if self._queue and (self._running or self._paused):
             self._on_fwd()
 
@@ -451,77 +575,79 @@ class ConveyorWindow(QMainWindow):
         self.canvas.set_speed(mult)
 
     # ─────────────────────────────────────────────────────────
-    # Luồng quét ảnh
+    # Luồng nhận diện nạp trước & đồng bộ giao diện băng chuyền
     # ─────────────────────────────────────────────────────────
 
-    def _advance_queue(self):
-        if not self._running or self._paused:
+    def _on_bag_needs_inference(self, bag_uid: int, path: str):
+        self._infer_worker.enqueue(self._infer_gen, bag_uid, path, is_refresh=False)
+
+    def _on_inference_done(self, gen: int, bag_uid: int, result: ScanResult, is_refresh: bool):
+        if gen != self._infer_gen:
             return
-        if self._idx >= len(self._queue):
-            self._idx = 0
-        path = self._queue[self._idx]
-        self._idx += 1
-        self._scan_one(path)
+        if is_refresh:
+            self.canvas.refresh_bag_result(bag_uid, result)
+        else:
+            self.canvas.apply_inference_result(bag_uid, result)
 
-    def _scan_one(self, path: str):
-        self._pending_result = None
-        self._last_result = None
-        self._current_bag_info = get_baggage_tag_info(path)
-        self.bag_panel.update_tag(self._current_bag_info)
+    def _on_active_bag_changed(self, bag: Optional[BeltBag]):
+        if bag is None:
+            self._current_bag_info = None
+            self._last_result = None
+            self._last_scan_id = None
+            self.bag_panel.update_tag(None)
+            self.mat_panel.update_material(None)
+            return
 
-        self.canvas.load_image(path)
-        self.info_bar.update_file(os.path.basename(path))
-        self._worker = SingleInferenceWorker(self.engine, path)
-        self._worker.done.connect(self._on_done)
-        self._worker.start()
-        self._check_timer.start()
+        self._current_bag_info = bag.bag_info
+        self._last_result = bag.result
+        self._last_scan_id = bag.scan_id
 
-    def _check_scan_done(self):
-        if self.canvas.scan_done and self._pending_result is not None:
-            self._check_timer.stop()
-            self._show_result(self._pending_result)
-            self._pending_result = None
+        self.bag_panel.update_tag(bag.bag_info)
+        self.info_bar.update_file(os.path.basename(bag.path))
 
-    def _on_done(self, result: ScanResult):
-        self._pending_result = result
-        if self.canvas.scan_done:
-            self._check_timer.stop()
-            self._show_result(result)
-            self._pending_result = None
+        if bag.result is not None:
+            self.alert_wgt.set_level(bag.result.overall_level)
+            self.mat_panel.update_material(bag.result.baggage_material)
+            self.items_panel.show_result(bag.result)
+        else:
+            self.alert_wgt.set_level(AlertLevel.GREEN)
+            self.mat_panel.update_material(None)
 
-    def _show_result(self, result: ScanResult):
+    def _on_bag_inspected(self, bag: BeltBag):
+        result = bag.result
+        if result is None:
+            return
+
         self._last_result = result
-        self.canvas.show_result(result)
+        self._current_bag_info = bag.bag_info
+
+        self.bag_panel.update_tag(bag.bag_info)
+        self.info_bar.update_file(os.path.basename(bag.path))
         self.alert_wgt.set_level(result.overall_level)
         self.mat_panel.update_material(result.baggage_material)
         self.items_panel.show_result(result)
+
         self._scanned += 1
         self.info_bar.update_count(self._scanned)
         play_beep(result.overall_level)
 
         # Tự động ghi nhận lượt quét vào CSDL SQLite (scan_records + detections)
         try:
-            self._last_scan_id = self.db.save_scan(
+            bag.scan_id = self.db.save_scan(
                 self._session_id,
                 result,
-                self._current_bag_info,
+                bag.bag_info,
                 self._active_model_label,
             )
+            self._last_scan_id = bag.scan_id
         except Exception:
+            bag.scan_id = None
             self._last_scan_id = None
 
         # Hệ thống chỉ đóng vai trò hỗ trợ cảnh báo trực quan cho nhân viên kiểm soát.
         # TUYỆT ĐỐI KHÔNG tự ý đưa hành lý ra TV nếu con người chưa bấm nút 'Gửi lại'.
         if result.overall_level == AlertLevel.RED:
-            self._on_stop()
-            self.ctrl.btn_stop.setText("Dừng khẩn cấp")
-            self.ctrl.btn_stop.setStyleSheet(
-                "QPushButton { background:#B91C1C; color:white; border:none;"
-                "border-radius:4px; padding:4px 10px; font-family:'Segoe UI'; font-size:12px; font-weight:bold; }"
-            )
-        else:
-            delay = max(800, int(ITEM_HOLD_MS / self._speed))
-            self._next_timer.start(delay)
+            self._on_stop(emergency=True)
 
 
 if __name__ == '__main__':

@@ -103,9 +103,12 @@ VIETNAMESE_LABELS = {
 # ─────────────────────────────────────────────────────────────
 # 3. Thông số băng chuyền
 # ─────────────────────────────────────────────────────────────
-BELT_TICK_MS = 30      # Chu kỳ cập nhật chuyển động băng chuyền (ms)
-SCAN_SPEED   = 8       # Tốc độ quét ảnh (pixel / nhịp)
-ITEM_HOLD_MS = 3200    # Thời gian dừng xem kết quả trước khi qua túi tiếp theo (ms)
+BELT_TICK_MS          = 16     # Chu kỳ cập nhật chuyển động băng chuyền (~60 FPS)
+BELT_SPEED_PX_PER_SEC = 155.0  # Tốc độ trôi mặc định của băng chuyền (pixel / giây ở 1x)
+BELT_BAG_GAP_RATIO    = 0.08   # Khoảng cách giữa 2 vali theo tỷ lệ chiều rộng màn hình
+BELT_BAG_WIDTH_RATIO  = 0.56   # Chiều rộng tối đa mỗi vali (~1 vali giữa to rõ + 2 vali mép trái/phải)
+SCAN_SPEED            = 8      # Giữ tương thích cấu hình cũ
+ITEM_HOLD_MS          = 3200   # Giữ tương thích cấu hình cũ
 
 
 # ─────────────────────────────────────────────────────────────
